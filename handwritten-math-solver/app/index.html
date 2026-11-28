@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handwritten Math Solver</title>
+<style>
+  :root { color-scheme: light; --blue: #0563cb; --ink: #191a1d; --muted: #59616c; --line: #dde1e6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: white; color: var(--ink); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 1080px; margin: auto; padding: clamp(24px, 5vw, 64px) clamp(14px, 3vw, 38px); }
+  h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); line-height: 1.12; letter-spacing: -.045em; }
+  .sub { margin: 9px 0 24px; color: var(--muted); font-size: 14px; }
+  .card { padding: clamp(14px, 2vw, 24px); border: 1px solid var(--line); border-radius: 18px; margin-bottom: 16px; }
+  .card:first-of-type { background: #fafbfc; }
+  .tabs { display: inline-flex; padding: 3px; background: #eaeef2; border-radius: 12px; margin-bottom: 16px; }
+  button { font: inherit; font-size: 14px; font-weight: 550; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 8px; padding: 7px 13px; cursor: pointer; }
+  button:hover { background: #eef2f6; }
+  .tab { border: 0; background: transparent; padding: 8px 18px; }
+  .tab.active { background: var(--blue); color: white; }
+  :focus-visible { outline: 3px solid #3385dd; outline-offset: 3px; }
+  .board-wrap, .photo-wrap { width: 100%; background: white; border: 1px solid var(--line); border-radius: 12px; }
+  .board-wrap { position: relative; aspect-ratio: 1000 / 400; overflow: hidden; }
+  .board-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #board, #photoView { cursor: crosshair; touch-action: none; }
+  #overlay { pointer-events: none; }
+  .toolbar, #drawBtns, .toggle { display: flex; align-items: center; gap: 8px; }
+  .toolbar { flex-wrap: wrap; margin-top: 14px; }
+  .toggle { margin-left: auto; font-size: 14px; color: var(--muted); cursor: pointer; }
+  .toggle input { accent-color: var(--blue); width: 16px; height: 16px; }
+  .photo-wrap { padding: clamp(14px, 2vw, 24px); }
+  #file { max-width: 100%; font: inherit; font-size: 14px; }
+  #file::file-selector-button { font: inherit; color: var(--blue); background: #edf5ff; border: none; border-radius: 8px; padding: 9px 14px; margin-right: 10px; cursor: pointer; }
+  #photoView { width: 100%; height: auto; display: block; margin-top: 14px; }
+  #cropView { width: 100%; max-height: 240px; object-fit: contain; border: 1px solid var(--line); border-radius: 10px; margin-top: 14px; }
+  .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .label { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+  .expr, .answer { line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .expr { font: 500 clamp(18px, 2.2vw, 25px)/1.4 ui-monospace, Menlo, monospace; }
+  .answer { font-size: clamp(22px, 3vw, 32px); font-weight: 650; }
+  .status, details { margin-top: 14px; font-size: 14px; color: var(--muted); }
+  .status:empty, .hidden { display: none !important; }
+  .status.warn { color: #865300; } .status.err { color: #b42318; }
+  details { border-top: 1px solid var(--line); padding-top: 12px; }
+  summary { color: var(--blue); cursor: pointer; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip, pre { font-family: ui-monospace, Menlo, monospace; background: #f3f5f8; border-radius: 6px; }
+  .chip { padding: 3px 8px; } pre { padding: 12px; overflow-x: auto; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; gap: 12px; } .toggle { margin-left: 0; } .toolbar { justify-content: space-between; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Handwritten Math Solver</h1>
+  <p class="sub">Trig angles are in degrees. Fractions and raised exponents are interpreted from symbol positions. It re-reads after every stroke.</p>
+
+  <div class="card">
+    <div class="tabs">
+      <button id="tabDraw" class="tab active">Draw</button>
+      <button id="tabPhoto" class="tab">Upload photo</button>
+    </div>
+    <div id="drawPane">
+      <div class="board-wrap">
+        <canvas id="board"></canvas>
+        <canvas id="overlay"></canvas>
+      </div>
+    </div>
+    <div id="photoPane" class="photo-wrap hidden">
+      <input type="file" id="file" accept="image/*">
+      <div class="sub" style="margin:8px 0 0">Choose a photo, then drag a box around the one equation to solve.</div>
+      <canvas id="photoView" class="hidden" width="10" height="10"></canvas>
+    </div>
+    <div class="toolbar">
+      <span id="drawBtns"><button id="undo">Undo</button> <button id="clear">Clear</button></span>
+      <label class="toggle"><input type="checkbox" id="showBoxes" checked> Show detected boxes</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="block"><div class="label">Read as</div><div class="expr" id="expr">—</div></div>
+      <div class="block"><div class="label">Answer</div><div class="answer" id="answer">—</div></div>
+    </div>
+    <div class="status muted" id="status" role="status">Draw something to get started.</div>
+    <canvas id="cropView" class="hidden"></canvas>
+    <details id="readingDetails" hidden>
+      <summary>Recognition details</summary>
+      <div class="label" style="margin-top:12px" id="tokenLabel"></div>
+      <div class="chips" id="chips"></div>
+      <pre id="tree"></pre>
+    </details>
+  </div>
+</main>
+
+<script>
+(() => {
+  const W = 1000, H = 400;          // internal canvas resolution (CSS scales it to fit the page)
+  const PAUSE_MS = 350;             // re-read this long after the last stroke ends
+  const LINE_WIDTH = 6;
+
+  const board = document.getElementById('board');
+  const overlay = document.getElementById('overlay');
+  board.width = overlay.width = W;
+  board.height = overlay.height = H;
+  const ctx = board.getContext('2d');
+  const octx = overlay.getContext('2d');
+
+  const exprEl = document.getElementById('expr');
+  const answerEl = document.getElementById('answer');
+  const statusEl = document.getElementById('status');
+  const chipsEl = document.getElementById('chips');
+  const readingDetails = document.getElementById('readingDetails');
+  const tokenLabel = document.getElementById('tokenLabel');
+  const treeEl = document.getElementById('tree');
+  const showBoxes = document.getElementById('showBoxes');
+
+  let strokes = [];       // finished strokes: arrays of {x, y}
+  let current = null;     // stroke being drawn right now
+  let timer = null;       // debounce timer
+  let reqId = 0;          // used to ignore stale server responses
+  let controller = null;  // lets us cancel an in-flight request
+  let lastBoxes = [];
+
+  // ---------- drawing ----------
+  function paintBackground() { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); }
+  function setPen() {
+    ctx.strokeStyle = '#111111'; ctx.lineWidth = LINE_WIDTH;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  }
+  function drawStroke(pts) {
+    setPen();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    if (pts.length === 1) ctx.lineTo(pts[0].x + 0.01, pts[0].y);   // a tap becomes a dot
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+  }
+  function redraw() { paintBackground(); strokes.forEach(drawStroke); }
+  function pos(e) {
+    const r = board.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+  }
+
+  // ---------- results panel ----------
+  function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = 'status ' + cls; }
+
+  const cropView = document.getElementById('cropView');
+  let mode = 'draw', lastCrop = null;
+
+  function paintBoxes(c, fs) {
+    c.lineWidth = Math.max(2, fs / 8);
+    c.font = fs + 'px -apple-system, sans-serif';
+    c.textBaseline = 'bottom';
+    for (const b of lastBoxes) {
+      c.strokeStyle = '#ef4444';
+      c.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      const tag = b.conf == null ? b.label : b.label + ' ' + b.conf.toFixed(2), th = fs + 6;
+      c.fillStyle = '#ef4444';
+      c.fillRect(b.x0, Math.max(0, b.y0 - th), c.measureText(tag).width + 8, th);
+      c.fillStyle = '#ffffff';
+      c.fillText(tag, b.x0 + 4, Math.max(th, b.y0));
+    }
+  }
+  function drawBoxes() {
+    if (mode === 'draw') {
+      octx.clearRect(0, 0, W, H);
+      if (showBoxes.checked) paintBoxes(octx, 16);
+    } else if (lastCrop) {
+      cropView.classList.remove('hidden');
+      cropView.width = lastCrop.width; cropView.height = lastCrop.height;
+      const c = cropView.getContext('2d');
+      c.drawImage(lastCrop, 0, 0);
+      if (showBoxes.checked) paintBoxes(c, Math.max(14, Math.round(lastCrop.width / 45)));
+    }
+  }
+
+  function resetResults(message) {
+    lastBoxes = [];
+    drawBoxes();
+    exprEl.textContent = '—';
+    answerEl.textContent = '—';
+    readingDetails.hidden = true;
+    chipsEl.replaceChildren();
+    treeEl.textContent = '';
+    setStatus(message, 'muted');
+  }
+
+  function render(d) {
+    lastBoxes = d.boxes || [];
+    drawBoxes();
+    const grouped = d.tokens && d.tokens.length > 0;
+    const labels = grouped ? d.tokens : lastBoxes.map(box => box.label);
+    tokenLabel.textContent = grouped ? 'Parser tokens' : 'Detected symbols';
+    readingDetails.hidden = !labels.length && !d.tree;
+    chipsEl.replaceChildren(...labels.map(t => {
+      const s = document.createElement('span');
+      s.className = 'chip';
+      s.textContent = t;
+      return s;
+    }));
+    exprEl.textContent = (d.expression || '—').replaceAll('**', '^').replaceAll('*', '×');
+    treeEl.hidden = !d.tree;
+    treeEl.textContent = d.tree || '';
+    if (d.status === 'ok') {
+      answerEl.textContent = d.answer;
+      setStatus(d.message || '', 'ok');
+    } else {
+      answerEl.textContent = '—';
+      setStatus(d.message || 'Something went wrong.', d.status === 'error' ? 'err' : 'warn');
+    }
+  }
+
+  // ---------- talking to the server ----------
+  async function solve() {
+    if (strokes.length === 0) { resetResults('Draw something to get started.'); return; }
+    const id = ++reqId;
+    if (controller) controller.abort();
+    controller = new AbortController();
+    setStatus('Reading...', 'muted');
+    try {
+      const res = await fetch('/api/solve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: board.toDataURL('image/png') }),
+        signal: controller.signal,
+      });
+      const data = await res.json();
+      if (id !== reqId) return;          // a newer stroke arrived; drop this result
+      render(data);
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      setStatus("Couldn't reach the server. Is app.py still running?", 'err');
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(solve, PAUSE_MS);
+  }
+
+  function invalidatePending() {
+    clearTimeout(timer);
+    reqId++;
+    if (controller) controller.abort();
+  }
+
+  // ---------- pointer events (mouse, touch and pen) ----------
+  board.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    board.setPointerCapture(e.pointerId);
+    invalidatePending();
+    current = [pos(e)];
+    drawStroke(current);
+  });
+  board.addEventListener('pointermove', e => {
+    if (!current) return;
+    const p = pos(e);
+    const last = current[current.length - 1];
+    current.push(p);
+    setPen();
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+  });
+  function endStroke() {
+    if (!current) return;
+    strokes.push(current);
+    current = null;
+    schedule();
+  }
+  board.addEventListener('pointerup', endStroke);
+  board.addEventListener('pointercancel', endStroke);
+
+  // ---------- buttons ----------
+  function undo() {
+    if (mode !== 'draw' || current || strokes.length === 0) return;
+    strokes.pop();
+    redraw();
+    invalidatePending();
+    if (strokes.length === 0) resetResults('Draw something to get started.');
+    else schedule();
+  }
+  document.getElementById('undo').addEventListener('click', undo);
+  document.getElementById('clear').addEventListener('click', () => {
+    strokes = []; current = null;
+    invalidatePending();
+    redraw();
+    resetResults('Draw something to get started.');
+  });
+  showBoxes.addEventListener('change', drawBoxes);
+  window.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+  });
+
+  // ---------- upload photo + crop ----------
+  const photoView = document.getElementById('photoView');
+  const pctx = photoView.getContext('2d');
+  let photo = null, pscale = 1, sel = null, dragStart = null;
+
+  function setMode(m) {
+    mode = m;
+    invalidatePending();
+    for (const [id, on] of [['tabDraw', m === 'draw'], ['tabPhoto', m === 'photo']]) document.getElementById(id).classList.toggle('active', on);
+    for (const [id, on] of [['drawPane', m === 'draw'], ['drawBtns', m === 'draw'], ['photoPane', m === 'photo']]) document.getElementById(id).classList.toggle('hidden', !on);
+    cropView.classList.add('hidden');
+    lastCrop = null;
+    resetResults(m === 'draw' ? 'Draw something to get started.' : 'Upload a photo, then drag a box around one equation.');
+  }
+  document.getElementById('tabDraw').addEventListener('click', () => setMode('draw'));
+  document.getElementById('tabPhoto').addEventListener('click', () => setMode('photo'));
+
+  function paintPhoto() {
+    const w = photoView.width, h = photoView.height;
+    pctx.drawImage(photo, 0, 0, w, h);
+    if (!sel) return;
+    pctx.fillStyle = 'rgba(0,0,0,0.5)';
+    pctx.fillRect(0, 0, w, h);
+    pctx.save(); pctx.beginPath(); pctx.rect(sel.x, sel.y, sel.w, sel.h); pctx.clip();
+    pctx.drawImage(photo, 0, 0, w, h); pctx.restore();
+    pctx.strokeStyle = '#f2b134'; pctx.lineWidth = 3; pctx.strokeRect(sel.x, sel.y, sel.w, sel.h);
+  }
+  async function loadPhoto(file) {
+    if (!file) return;
+    photo = await createImageBitmap(file);           // honours phone rotation (EXIF)
+    pscale = Math.min(1, 1000 / photo.width);
+    photoView.width = Math.round(photo.width * pscale);
+    photoView.height = Math.round(photo.height * pscale);
+    photoView.classList.remove('hidden');
+    sel = null; lastCrop = null;
+    cropView.classList.add('hidden');
+    paintPhoto();
+    resetResults('Drag a box around the one equation you want solved.');
+  }
+  document.getElementById('file').addEventListener('change', e => loadPhoto(e.target.files[0]));
+
+  function vpos(e) {
+    const r = photoView.getBoundingClientRect();
+    return { x: Math.min(Math.max((e.clientX - r.left) * photoView.width / r.width, 0), photoView.width),
+             y: Math.min(Math.max((e.clientY - r.top) * photoView.height / r.height, 0), photoView.height) };
+  }
+  photoView.addEventListener('pointerdown', e => {
+    if (!photo) return;
+    e.preventDefault();
+    photoView.setPointerCapture(e.pointerId);
+    invalidatePending();
+    dragStart = vpos(e);
+  });
+  photoView.addEventListener('pointermove', e => {
+    if (!dragStart) return;
+    const p = vpos(e);
+    sel = { x: Math.min(dragStart.x, p.x), y: Math.min(dragStart.y, p.y), w: Math.abs(p.x - dragStart.x), h: Math.abs(p.y - dragStart.y) };
+    paintPhoto();
+  });
+  photoView.addEventListener('pointerup', () => {
+    if (!dragStart) return;
+    dragStart = null;
+    if (sel && sel.w > 20 && sel.h > 20) solveCrop(); else { sel = null; paintPhoto(); }
+  });
+
+  async function solveCrop() {
+    const sw = sel.w / pscale, sh = sel.h / pscale, f = Math.min(1, 1600 / Math.max(sw, sh));
+    const c = document.createElement('canvas');
+    c.width = Math.round(sw * f); c.height = Math.round(sh * f);
+    c.getContext('2d').drawImage(photo, sel.x / pscale, sel.y / pscale, sw, sh, 0, 0, c.width, c.height);
+    lastCrop = c;
+    const id = ++reqId;
+    controller = new AbortController();
+    setStatus('Reading...', 'muted');
+    try {
+      const res = await fetch('/api/solve', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: c.toDataURL('image/jpeg', 0.92), mode: 'photo' }), signal: controller.signal,
+      });
+      const data = await res.json();
+      if (id === reqId) render(data);
+    } catch (err) {
+      if (err.name !== 'AbortError') setStatus("Couldn't reach the server. Is app.py still running?", 'err');
+    }
+  }
+
+
+  setMode('draw');
+  redraw();
+})();
+</script>
+</body>
+</html>
